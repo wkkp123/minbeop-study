@@ -74,6 +74,10 @@
             <span class="tab-icon">✍️</span> 문제 탭
             <span id="problemCountBadge" class="tab-badge">0</span>
           </button>
+          <button id="tabSaved" class="tab-btn" role="tab" aria-selected="false" onclick="switchTab('saved')">
+            <span class="tab-icon">⭐</span> 저장함
+            <span id="savedCountBadge" class="tab-badge">0</span>
+          </button>
         </div>
 
         <div class="topbar-right">
@@ -138,6 +142,22 @@
             <button class="nav-footer-btn" onclick="switchTab('concept')">📖 개념 탭으로</button>
             <button id="nextChapterBtnProblem" class="nav-footer-btn" onclick="navigateChapter(1)">다음 단원 →</button>
           </div>
+        </section>
+
+        <!-- Saved Items View -->
+        <section id="savedView" class="view-section hidden">
+          <div class="view-toolbar">
+            <div class="filter-pills" id="savedFilters">
+              <button class="filter-pill active" data-filter="all" onclick="setSavedFilter('all')">전체</button>
+              <button class="filter-pill" data-filter="choice" onclick="setSavedFilter('choice')">저장한 선지</button>
+              <button class="filter-pill" data-filter="exp" onclick="setSavedFilter('exp')">저장한 해설</button>
+            </div>
+            <div class="toolbar-actions">
+              <button id="savedScopeBtn" class="tool-btn" onclick="toggleSavedScope()">범위: 전체 단원</button>
+              <button class="tool-btn" onclick="switchTab('problem')">✍️ 문제 탭으로</button>
+            </div>
+          </div>
+          <div id="savedContainer" class="saved-container"></div>
         </section>
 
         <!-- Search Results View -->

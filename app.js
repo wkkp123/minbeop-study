@@ -7,14 +7,18 @@
   let chapters = [];
   let state = {
     currentChapterId: null,
-    currentTab: 'concept', // 'concept' | 'problem'
+    currentTab: 'concept', // 'concept' | 'problem' | 'saved'
     problemFilter: 'all',
+    savedFilter: 'all',    // 'all' | 'choice' | 'exp'
+    savedScopeAll: true,   // true: all chapters, false: current chapter only
     revealAll: false,
     clozeMode: false,
     theme: 'light',
     fontScaleIdx: 1,
-    answers: {},    // { [problemId]: selectedChoiceIndex (1..5) }
-    bookmarks: {},  // { [problemId]: true }
+    answers: {},      // { [problemId]: selectedChoiceIndex (1..5) }
+    bookmarks: {},    // { [problemId]: true }
+    savedChoices: {}, // { ["problemId::choiceNum"]: timestamp }
+    savedExps: {},    // { ["problemId::expIdx"]: timestamp }
     collapsedCards: {}
   };
 
@@ -22,7 +26,12 @@
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
       if (saved && typeof saved === 'object') {
-        state = { ...state, ...saved };
+        state = {
+          ...state,
+          ...saved,
+          savedChoices: saved.savedChoices || {},
+          savedExps: saved.savedExps || {}
+        };
       }
     } catch (e) {}
   }
@@ -35,7 +44,9 @@
         theme: state.theme,
         fontScaleIdx: state.fontScaleIdx,
         answers: state.answers,
-        bookmarks: state.bookmarks
+        bookmarks: state.bookmarks,
+        savedChoices: state.savedChoices,
+        savedExps: state.savedExps
       }));
     } catch (e) {}
   }
@@ -153,6 +164,9 @@
     document.getElementById('overallCorrectCount').textContent = correct;
     document.getElementById('overallWrongCount').textContent = wrong;
     document.getElementById('overallBookmarkCount').textContent = bookmarks;
+    const savedTotal = Object.keys(state.savedChoices).length + Object.keys(state.savedExps).length;
+    const savedBadge = document.getElementById('savedCountBadge');
+    if (savedBadge) savedBadge.textContent = savedTotal;
   }
 
   function renderSidebar() {
@@ -201,13 +215,19 @@
 
   function updateTabUI() {
     const isConcept = state.currentTab === 'concept';
+    const isProblem = state.currentTab === 'problem';
+    const isSaved = state.currentTab === 'saved';
     document.getElementById('tabConcept').classList.toggle('active', isConcept);
     document.getElementById('tabConcept').setAttribute('aria-selected', String(isConcept));
-    document.getElementById('tabProblem').classList.toggle('active', !isConcept);
-    document.getElementById('tabProblem').setAttribute('aria-selected', String(!isConcept));
+    document.getElementById('tabProblem').classList.toggle('active', isProblem);
+    document.getElementById('tabProblem').setAttribute('aria-selected', String(isProblem));
+    document.getElementById('tabSaved').classList.toggle('active', isSaved);
+    document.getElementById('tabSaved').setAttribute('aria-selected', String(isSaved));
     document.getElementById('conceptView').classList.toggle('hidden', !isConcept);
-    document.getElementById('problemView').classList.toggle('hidden', isConcept);
+    document.getElementById('problemView').classList.toggle('hidden', !isProblem);
+    document.getElementById('savedView').classList.toggle('hidden', !isSaved);
     document.getElementById('searchView').classList.add('hidden');
+    if (isSaved) renderSavedView();
   }
 
   function renderCurrentChapter() {
@@ -349,17 +369,33 @@
         if (cNum === p.answer) cls = 'is-correct';
         else if (isAnswered && cNum === selected && cNum !== p.answer) cls = 'is-wrong';
       }
+      const cKey = `${p.id}::${cNum}`;
+      const isSavedChoice = !!state.savedChoices[cKey];
       return `
-        <button class="choice-btn ${cls}" onclick="selectChoice('${p.id}', ${cNum})">
-          <span class="choice-num">${CIRCLED[idx]}</span>
-          <span>${escapeHtml(text)}</span>
-        </button>
+        <div class="choice-row">
+          <button class="choice-btn ${cls}" onclick="selectChoice('${p.id}', ${cNum})">
+            <span class="choice-num">${CIRCLED[idx]}</span>
+            <span>${escapeHtml(text)}</span>
+          </button>
+          <button class="item-save-btn ${isSavedChoice ? 'saved' : ''}" onclick="toggleSaveChoice('${p.id}', ${cNum})" title="${isSavedChoice ? '선지 저장 해제' : '이 선지 저장'}">
+            ${isSavedChoice ? '★' : '☆'}
+          </button>
+        </div>
       `;
     }).join('');
 
-    const expLines = (p.explanation || []).map(line => {
+    const expLines = (p.explanation || []).map((line, idx) => {
       const isFalse = /\([xX×]\)/.test(line);
-      return `<div class="exp-line ${isFalse ? 'exp-false' : 'exp-true'}">${formatLegalText(line, false)}</div>`;
+      const eKey = `${p.id}::${idx}`;
+      const isSavedExp = !!state.savedExps[eKey];
+      return `
+        <div class="exp-line ${isFalse ? 'exp-false' : 'exp-true'}">
+          <div class="exp-line-text">${formatLegalText(line, false)}</div>
+          <button class="item-save-btn ${isSavedExp ? 'saved' : ''}" onclick="toggleSaveExp('${p.id}', ${idx})" title="${isSavedExp ? '해설 저장 해제' : '이 해설 저장'}">
+            ${isSavedExp ? '★' : '☆'}
+          </button>
+        </div>
+      `;
     }).join('');
 
     const statusHtml = isAnswered
@@ -456,6 +492,153 @@
     updateOverallStats();
   };
 
+  function rerenderProblemById(problemId) {
+    const ch = chapters.find(c => c.id === state.currentChapterId);
+    if (!ch) return;
+    const p = ch.problems.find(x => x.id === problemId);
+    if (!p) return;
+    const cardEl = document.getElementById(`prob_${problemId}`);
+    if (cardEl) {
+      const expEl = document.getElementById(`exp_${problemId}`);
+      const wasExpVisible = expEl && !expEl.classList.contains('hidden');
+      cardEl.outerHTML = renderProblemCard(p);
+      if (wasExpVisible) {
+        const newExp = document.getElementById(`exp_${problemId}`);
+        if (newExp) newExp.classList.remove('hidden');
+      }
+    }
+  }
+
+  window.toggleSaveChoice = function (problemId, choiceNum) {
+    const key = `${problemId}::${choiceNum}`;
+    if (state.savedChoices[key]) delete state.savedChoices[key];
+    else state.savedChoices[key] = Date.now();
+    saveState();
+    rerenderProblemById(problemId);
+    updateOverallStats();
+    if (state.currentTab === 'saved') renderSavedView();
+  };
+
+  window.toggleSaveExp = function (problemId, expIdx) {
+    const key = `${problemId}::${expIdx}`;
+    if (state.savedExps[key]) delete state.savedExps[key];
+    else state.savedExps[key] = Date.now();
+    saveState();
+    rerenderProblemById(problemId);
+    updateOverallStats();
+    if (state.currentTab === 'saved') renderSavedView();
+  };
+
+  window.setSavedFilter = function (filter) {
+    state.savedFilter = filter;
+    document.querySelectorAll('#savedFilters .filter-pill').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.filter === filter);
+    });
+    renderSavedView();
+  };
+
+  window.toggleSavedScope = function () {
+    state.savedScopeAll = !state.savedScopeAll;
+    const btn = document.getElementById('savedScopeBtn');
+    if (btn) btn.textContent = state.savedScopeAll ? '범위: 전체 단원' : '범위: 현재 단원만';
+    renderSavedView();
+  };
+
+  function findProblemInfo(problemId) {
+    for (const ch of chapters) {
+      const p = ch.problems.find(x => x.id === problemId);
+      if (p) return { ch, p };
+    }
+    return null;
+  }
+
+  function renderSavedView() {
+    const container = document.getElementById('savedContainer');
+    const items = [];
+
+    if (state.savedFilter === 'all' || state.savedFilter === 'choice') {
+      for (const [key, ts] of Object.entries(state.savedChoices)) {
+        const [problemId, cStr] = key.split('::');
+        const choiceNum = Number(cStr);
+        const info = findProblemInfo(problemId);
+        if (!info) continue;
+        if (!state.savedScopeAll && info.ch.id !== state.currentChapterId) continue;
+        items.push({
+          type: 'choice',
+          ts,
+          key,
+          choiceNum,
+          ch: info.ch,
+          p: info.p,
+          text: info.p.choices[choiceNum - 1] || ''
+        });
+      }
+    }
+
+    if (state.savedFilter === 'all' || state.savedFilter === 'exp') {
+      for (const [key, ts] of Object.entries(state.savedExps)) {
+        const [problemId, eStr] = key.split('::');
+        const expIdx = Number(eStr);
+        const info = findProblemInfo(problemId);
+        if (!info) continue;
+        if (!state.savedScopeAll && info.ch.id !== state.currentChapterId) continue;
+        items.push({
+          type: 'exp',
+          ts,
+          key,
+          expIdx,
+          ch: info.ch,
+          p: info.p,
+          text: (info.p.explanation || [])[expIdx] || ''
+        });
+      }
+    }
+
+    items.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+
+    if (!items.length) {
+      container.innerHTML = `
+        <div class="empty-state">
+          아직 저장한 선지나 해설이 없습니다.<br />
+          문제 탭에서 각 선지(①~⑤) 또는 해설 오른쪽의 <b>☆</b> 버튼을 눌러 저장해 보세요!
+        </div>
+      `;
+      return;
+    }
+
+    container.innerHTML = items.map(it => {
+      const chLabel = `${String(it.ch.num).padStart(2, '0')} ${it.ch.title}`;
+      const srcLabel = it.p.category === 'nomusa' ? '공인노무사' : '타 시험';
+      const isChoice = it.type === 'choice';
+      const isAnswerChoice = isChoice && it.choiceNum === it.p.answer;
+      const badgeText = isChoice ? `선지 ${CIRCLED[it.choiceNum - 1]}` : '해설';
+      const verdictHtml = isChoice
+        ? `<span class="saved-choice-verdict ${isAnswerChoice ? 'is-answer' : 'not-answer'}">${isAnswerChoice ? '정답 선지' : '정답 ' + CIRCLED[it.p.answer - 1]}</span>`
+        : '';
+      const removeCall = isChoice
+        ? `toggleSaveChoice('${it.p.id}', ${it.choiceNum})`
+        : `toggleSaveExp('${it.p.id}', ${it.expIdx})`;
+
+      return `
+        <article class="saved-card ${isChoice ? 'type-choice' : 'type-exp'}">
+          <div class="saved-card-header">
+            <div class="problem-badges">
+              <span class="saved-type-badge">${badgeText}</span>
+              ${verdictHtml}
+              <span class="exam-badge">${escapeHtml(chLabel)} · ${srcLabel} ${escapeHtml(it.p.numLabel)} (${escapeHtml(it.p.exam || '')})</span>
+            </div>
+          </div>
+          <div class="saved-card-question">${escapeHtml(it.p.question.split('\n')[0])}</div>
+          <div class="saved-card-body">${formatLegalText(it.text, false)}</div>
+          <div class="saved-card-footer">
+            <button class="small-btn" onclick="jumpToHit('${it.ch.id}', 'problem', '${it.p.id}')">원본 문제로 이동</button>
+            <button class="small-btn" onclick="${removeCall}">저장 해제</button>
+          </div>
+        </article>
+      `;
+    }).join('');
+  }
+
   window.resetCurrentChapterProgress = function () {
     const ch = chapters.find(c => c.id === state.currentChapterId);
     if (!ch || !confirm(`'${ch.title}' 단원의 풀이 기록을 초기화할까요?`)) return;
@@ -469,9 +652,11 @@
   };
 
   window.resetAllProgress = function () {
-    if (!confirm('전체 단원의 풀이 기록과 북마크를 모두 초기화할까요?')) return;
+    if (!confirm('전체 단원의 풀이 기록, 북마크, 저장한 선지·해설을 모두 초기화할까요?')) return;
     state.answers = {};
     state.bookmarks = {};
+    state.savedChoices = {};
+    state.savedExps = {};
     saveState();
     renderSidebar();
     renderCurrentChapter();
@@ -539,6 +724,7 @@
 
     document.getElementById('conceptView').classList.add('hidden');
     document.getElementById('problemView').classList.add('hidden');
+    document.getElementById('savedView').classList.add('hidden');
     document.getElementById('searchView').classList.remove('hidden');
     document.getElementById('searchBanner').classList.remove('hidden');
     document.getElementById('searchBannerText').textContent = `"${q}" 검색 결과: ${hits.length}건`;

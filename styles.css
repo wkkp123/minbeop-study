@@ -882,6 +882,24 @@ body.cloze-active .cloze-span.revealed {
   border-radius: 8px;
 }
 
+.saved-card-exp {
+  margin-top: 8px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: var(--primary-soft);
+  border: 1px solid var(--border);
+  font-size: 0.93em;
+  line-height: 1.65;
+  color: var(--text);
+}
+
+.saved-card-exp-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--primary);
+  margin-bottom: 4px;
+}
+
 .saved-card-footer {
   display: flex;
   justify-content: flex-end;

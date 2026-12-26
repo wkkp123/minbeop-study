@@ -168,7 +168,19 @@
     document.getElementById('overallBookmarkCount').textContent = bookmarks;
     const savedProblemsBadge = document.getElementById('savedProblemsCountBadge');
     if (savedProblemsBadge) savedProblemsBadge.textContent = bookmarks;
-    const savedTotal = Object.keys(state.savedChoices).length + Object.keys(state.savedExps).length;
+    // Count saved choices + any standalone saved explanations not already paired with a saved choice
+    const pairedExpKeys = new Set();
+    for (const key of Object.keys(state.savedChoices)) {
+      const [pid, cStr] = key.split('::');
+      const info = findProblemInfo(pid);
+      if (info) {
+        for (const ei of findMatchingExpIndices(info.p, Number(cStr))) {
+          pairedExpKeys.add(`${pid}::${ei}`);
+        }
+      }
+    }
+    const standaloneExpCount = Object.keys(state.savedExps).filter(k => !pairedExpKeys.has(k)).length;
+    const savedTotal = Object.keys(state.savedChoices).length + standaloneExpCount;
     const savedBadge = document.getElementById('savedCountBadge');
     if (savedBadge) savedBadge.textContent = savedTotal;
   }
@@ -553,10 +565,69 @@
     ).join('');
   }
 
+  // Map between choice number (1..5) and matching explanation line index(es)
+  function getExpChoiceNums(line) {
+    const nums = [];
+    // Match circled numbers used as choice markers like "① (O)", "② (O), ③ (O)", "⑤ (x)"
+    const re = /([①②③④⑤])\s*(?:\([O0o○xX×]\)|,|(?=\s|$))/g;
+    // Scan only the leading marker prefix (before main explanation sentence) or explicit "(O)/(x)" pairs
+    const pairRe = /([①②③④⑤])\s*\([O0o○xX×]\)/g;
+    let m;
+    while ((m = pairRe.exec(line)) !== null) {
+      const idx = CIRCLED.indexOf(m[1]) + 1;
+      if (idx > 0 && !nums.includes(idx)) nums.push(idx);
+    }
+    if (!nums.length) {
+      const lead = line.trim().match(/^([①②③④⑤])/);
+      if (lead) {
+        const idx = CIRCLED.indexOf(lead[1]) + 1;
+        if (idx > 0) nums.push(idx);
+      }
+    }
+    return nums;
+  }
+
+  function findMatchingExpIndices(p, choiceNum) {
+    const exps = p.explanation || [];
+    const matched = [];
+    exps.forEach((line, idx) => {
+      if (getExpChoiceNums(line).includes(choiceNum)) matched.push(idx);
+    });
+    if (!matched.length && exps.length === 5 && choiceNum >= 1 && choiceNum <= 5) {
+      matched.push(choiceNum - 1);
+    }
+    return matched;
+  }
+
+  function findMatchingChoiceNums(p, expIdx) {
+    const exps = p.explanation || [];
+    const line = exps[expIdx] || '';
+    const nums = getExpChoiceNums(line);
+    if (nums.length) return nums;
+    if (exps.length === 5 && expIdx >= 0 && expIdx < 5) return [expIdx + 1];
+    return [];
+  }
+
   window.toggleSaveChoice = function (problemId, choiceNum) {
     const key = `${problemId}::${choiceNum}`;
-    if (state.savedChoices[key]) delete state.savedChoices[key];
-    else state.savedChoices[key] = Date.now();
+    const info = findProblemInfo(problemId);
+    const now = Date.now();
+    const matchedExps = info ? findMatchingExpIndices(info.p, choiceNum) : [];
+
+    if (state.savedChoices[key]) {
+      delete state.savedChoices[key];
+      // Unsave matching explanation(s) unless another saved choice on the same problem still uses it
+      for (const expIdx of matchedExps) {
+        const otherChoices = info ? findMatchingChoiceNums(info.p, expIdx).filter(c => c !== choiceNum) : [];
+        const stillUsed = otherChoices.some(c => !!state.savedChoices[`${problemId}::${c}`]);
+        if (!stillUsed) delete state.savedExps[`${problemId}::${expIdx}`];
+      }
+    } else {
+      state.savedChoices[key] = now;
+      for (const expIdx of matchedExps) {
+        state.savedExps[`${problemId}::${expIdx}`] = now;
+      }
+    }
     saveState();
     rerenderProblemById(problemId);
     updateOverallStats();
@@ -565,8 +636,21 @@
 
   window.toggleSaveExp = function (problemId, expIdx) {
     const key = `${problemId}::${expIdx}`;
-    if (state.savedExps[key]) delete state.savedExps[key];
-    else state.savedExps[key] = Date.now();
+    const info = findProblemInfo(problemId);
+    const now = Date.now();
+    const matchedChoices = info ? findMatchingChoiceNums(info.p, expIdx) : [];
+
+    if (state.savedExps[key]) {
+      delete state.savedExps[key];
+      for (const cNum of matchedChoices) {
+        delete state.savedChoices[`${problemId}::${cNum}`];
+      }
+    } else {
+      state.savedExps[key] = now;
+      for (const cNum of matchedChoices) {
+        state.savedChoices[`${problemId}::${cNum}`] = now;
+      }
+    }
     saveState();
     rerenderProblemById(problemId);
     updateOverallStats();
@@ -599,6 +683,7 @@
   function renderSavedView() {
     const container = document.getElementById('savedContainer');
     const items = [];
+    const pairedExpKeys = new Set();
 
     if (state.savedFilter === 'all' || state.savedFilter === 'choice') {
       for (const [key, ts] of Object.entries(state.savedChoices)) {
@@ -607,6 +692,18 @@
         const info = findProblemInfo(problemId);
         if (!info) continue;
         if (!state.savedScopeAll && info.ch.id !== state.currentChapterId) continue;
+
+        const matchedExpIndices = findMatchingExpIndices(info.p, choiceNum);
+        const pairedExps = [];
+        for (const ei of matchedExpIndices) {
+          const eKey = `${problemId}::${ei}`;
+          if (state.savedExps[eKey]) {
+            pairedExpKeys.add(eKey);
+            const txt = (info.p.explanation || [])[ei];
+            if (txt) pairedExps.push(txt);
+          }
+        }
+
         items.push({
           type: 'choice',
           ts,
@@ -614,13 +711,16 @@
           choiceNum,
           ch: info.ch,
           p: info.p,
-          text: info.p.choices[choiceNum - 1] || ''
+          text: info.p.choices[choiceNum - 1] || '',
+          pairedExps
         });
       }
     }
 
     if (state.savedFilter === 'all' || state.savedFilter === 'exp') {
       for (const [key, ts] of Object.entries(state.savedExps)) {
+        // In 'all' view, skip explanations already paired under their saved choice card
+        if (state.savedFilter === 'all' && pairedExpKeys.has(key)) continue;
         const [problemId, eStr] = key.split('::');
         const expIdx = Number(eStr);
         const info = findProblemInfo(problemId);
@@ -655,13 +755,20 @@
       const srcLabel = it.p.category === 'nomusa' ? '공인노무사' : '타 시험';
       const isChoice = it.type === 'choice';
       const isAnswerChoice = isChoice && it.choiceNum === it.p.answer;
-      const badgeText = isChoice ? `선지 ${CIRCLED[it.choiceNum - 1]}` : '해설';
+      const badgeText = isChoice
+        ? (it.pairedExps && it.pairedExps.length && state.savedFilter === 'all'
+            ? `선지 ${CIRCLED[it.choiceNum - 1]} + 해설`
+            : `선지 ${CIRCLED[it.choiceNum - 1]}`)
+        : '해설';
       const verdictHtml = isChoice
         ? `<span class="saved-choice-verdict ${isAnswerChoice ? 'is-answer' : 'not-answer'}">${isAnswerChoice ? '정답 선지' : '정답 ' + CIRCLED[it.p.answer - 1]}</span>`
         : '';
       const removeCall = isChoice
         ? `toggleSaveChoice('${it.p.id}', ${it.choiceNum})`
         : `toggleSaveExp('${it.p.id}', ${it.expIdx})`;
+      const pairedExpHtml = (isChoice && state.savedFilter === 'all' && it.pairedExps && it.pairedExps.length)
+        ? `<div class="saved-card-exp"><div class="saved-card-exp-label">💡 연결된 해설</div>${it.pairedExps.map(e => `<div>${formatLegalText(e, false)}</div>`).join('')}</div>`
+        : '';
 
       return `
         <article class="saved-card ${isChoice ? 'type-choice' : 'type-exp'}">
@@ -674,6 +781,7 @@
           </div>
           <div class="saved-card-question">${escapeHtml(it.p.question.split('\n')[0])}</div>
           <div class="saved-card-body">${formatLegalText(it.text, false)}</div>
+          ${pairedExpHtml}
           <div class="saved-card-footer">
             <button class="small-btn" onclick="jumpToHit('${it.ch.id}', 'problem', '${it.p.id}')">원본 문제로 이동</button>
             <button class="small-btn" onclick="${removeCall}">저장 해제</button>

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>민법총칙 개념서 · 기출문제풀이</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Mobile overlay -->
+    <div id="sidebarOverlay" class="sidebar-overlay" onclick="toggleSidebar(false)"></div>
+
+    <!-- Sidebar -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <div class="brand">
+          <div class="brand-badge">民法</div>
+          <div>
+            <h1>민법총칙 개념서</h1>
+            <p class="brand-sub">제1편 민법총칙 · 개념 + 기출</p>
+          </div>
+        </div>
+        <button class="icon-btn mobile-only" onclick="toggleSidebar(false)" aria-label="닫기">✕</button>
+      </div>
+
+      <div class="overall-progress">
+        <div class="progress-label-row">
+          <span>전체 문제풀이 진도</span>
+          <span id="overallProgressText">0 / 0 (0%)</span>
+        </div>
+        <div class="progress-bar">
+          <div id="overallProgressFill" class="progress-fill" style="width: 0%"></div>
+        </div>
+        <div class="progress-stats-row">
+          <span class="stat-pill stat-correct">정답 <b id="overallCorrectCount">0</b></span>
+          <span class="stat-pill stat-wrong">오답 <b id="overallWrongCount">0</b></span>
+          <span class="stat-pill stat-bookmark">북마크 <b id="overallBookmarkCount">0</b></span>
+        </div>
+      </div>
+
+      <div class="sidebar-search">
+        <input type="text" id="globalSearch" placeholder="개념·판례·조문·문제 검색..." autocomplete="off" />
+        <button id="clearSearchBtn" class="clear-search hidden" onclick="clearSearch()" aria-label="검색 초기화">✕</button>
+      </div>
+
+      <nav id="chapterList" class="chapter-list" aria-label="단원 목차">
+        <!-- Populated by app.js -->
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="btn-subtle" onclick="resetCurrentChapterProgress()">현재 단원 초기화</button>
+        <button class="btn-subtle danger" onclick="resetAllProgress()">전체 초기화</button>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-only" onclick="toggleSidebar(true)" aria-label="목차 열기">☰</button>
+          <div class="chapter-heading">
+            <span id="currentChapterNum" class="chapter-chip">01</span>
+            <h2 id="currentChapterTitle">민법의 법원</h2>
+          </div>
+        </div>
+
+        <div class="tab-switcher" role="tablist">
+          <button id="tabConcept" class="tab-btn active" role="tab" aria-selected="true" onclick="switchTab('concept')">
+            <span class="tab-icon">📖</span> 개념 탭
+            <span id="conceptCountBadge" class="tab-badge">0</span>
+          </button>
+          <button id="tabProblem" class="tab-btn" role="tab" aria-selected="false" onclick="switchTab('problem')">
+            <span class="tab-icon">✍️</span> 문제 탭
+            <span id="problemCountBadge" class="tab-badge">0</span>
+          </button>
+        </div>
+
+        <div class="topbar-right">
+          <button class="icon-btn" id="fontSizeBtn" onclick="cycleFontSize()" title="글자 크기 변경">가</button>
+          <button class="icon-btn" id="themeBtn" onclick="toggleTheme()" title="다크/라이트 모드">🌙</button>
+        </div>
+      </header>
+
+      <!-- Global Search Results Banner -->
+      <div id="searchBanner" class="search-banner hidden">
+        <span id="searchBannerText"></span>
+        <button class="btn-link" onclick="clearSearch()">검색 종료</button>
+      </div>
+
+      <!-- Content Area -->
+      <main id="contentArea" class="content-area">
+        <!-- Concept Tab View -->
+        <section id="conceptView" class="view-section">
+          <div class="view-toolbar">
+            <div class="toolbar-info">
+              <span class="section-subtitle">핵심 중요지문 · 조문 및 판례 정리</span>
+            </div>
+            <div class="toolbar-actions">
+              <button id="clozeModeBtn" class="tool-btn" onclick="toggleClozeMode()">
+                🎯 암기 가리기 모드: OFF
+              </button>
+              <button class="tool-btn" onclick="toggleAllConceptCards(true)">모두 펼치기</button>
+              <button class="tool-btn" onclick="toggleAllConceptCards(false)">모두 접기</button>
+              <button class="tool-btn primary" onclick="switchTab('problem')">이 단원 문제 풀기 →</button>
+            </div>
+          </div>
+          <div id="conceptContainer" class="concept-container"></div>
+          <div class="chapter-nav-footer">
+            <button id="prevChapterBtnConcept" class="nav-footer-btn" onclick="navigateChapter(-1)">← 이전 단원</button>
+            <button class="nav-footer-btn primary" onclick="switchTab('problem')">✍️ 이 단원 기출문제 풀기</button>
+            <button id="nextChapterBtnConcept" class="nav-footer-btn" onclick="navigateChapter(1)">다음 단원 →</button>
+          </div>
+        </section>
+
+        <!-- Problem Tab View -->
+        <section id="problemView" class="view-section hidden">
+          <div class="view-toolbar">
+            <div class="filter-pills" id="problemFilters">
+              <button class="filter-pill active" data-filter="all" onclick="setProblemFilter('all')">전체</button>
+              <button class="filter-pill" data-filter="nomusa" onclick="setProblemFilter('nomusa')">공인노무사</button>
+              <button class="filter-pill" data-filter="other" onclick="setProblemFilter('other')">타 시험</button>
+              <button class="filter-pill" data-filter="unsolved" onclick="setProblemFilter('unsolved')">미풀이</button>
+              <button class="filter-pill" data-filter="wrong" onclick="setProblemFilter('wrong')">오답만</button>
+              <button class="filter-pill" data-filter="bookmarked" onclick="setProblemFilter('bookmarked')">북마크</button>
+            </div>
+            <div class="toolbar-actions">
+              <button id="revealAllBtn" class="tool-btn" onclick="toggleRevealAll()">해설 모두 보기</button>
+              <button class="tool-btn" onclick="switchTab('concept')">📖 개념 다시 보기</button>
+            </div>
+          </div>
+
+          <div id="chapterScoreBar" class="chapter-score-bar"></div>
+          <div id="problemContainer" class="problem-container"></div>
+
+          <div class="chapter-nav-footer">
+            <button id="prevChapterBtnProblem" class="nav-footer-btn" onclick="navigateChapter(-1)">← 이전 단원</button>
+            <button class="nav-footer-btn" onclick="switchTab('concept')">📖 개념 탭으로</button>
+            <button id="nextChapterBtnProblem" class="nav-footer-btn" onclick="navigateChapter(1)">다음 단원 →</button>
+          </div>
+        </section>
+
+        <!-- Search Results View -->
+        <section id="searchView" class="view-section hidden">
+          <div id="searchResultsContainer" class="search-results-container"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Data & App Scripts -->
+  <script src="data/ch01.js"></script>
+  <script src="data/ch02.js"></script>
+  <script src="data/ch03.js"></script>
+  <script src="data/ch04.js"></script>
+  <script src="data/ch05.js"></script>
+  <script src="data/ch06.js"></script>
+  <script src="data/ch07.js"></script>
+  <script src="data/ch08.js"></script>
+  <script src="data/ch09.js"></script>
+  <script src="data/ch10.js"></script>
+  <script src="data/ch11.js"></script>
+  <script src="data/ch12.js"></script>
+  <script src="data/ch13.js"></script>
+  <script src="data/ch14.js"></script>
+  <script src="data/ch15.js"></script>
+  <script src="data/ch16.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

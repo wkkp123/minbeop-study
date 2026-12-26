@@ -67,15 +67,19 @@
 
         <div class="tab-switcher" role="tablist">
           <button id="tabConcept" class="tab-btn active" role="tab" aria-selected="true" onclick="switchTab('concept')">
-            <span class="tab-icon">📖</span> 개념 탭
+            <span class="tab-icon">📖</span> 개념
             <span id="conceptCountBadge" class="tab-badge">0</span>
           </button>
           <button id="tabProblem" class="tab-btn" role="tab" aria-selected="false" onclick="switchTab('problem')">
-            <span class="tab-icon">✍️</span> 문제 탭
+            <span class="tab-icon">✍️</span> 문제
             <span id="problemCountBadge" class="tab-badge">0</span>
           </button>
+          <button id="tabSavedProblems" class="tab-btn" role="tab" aria-selected="false" onclick="switchTab('savedProblems')">
+            <span class="tab-icon">📌</span> 저장 문제
+            <span id="savedProblemsCountBadge" class="tab-badge">0</span>
+          </button>
           <button id="tabSaved" class="tab-btn" role="tab" aria-selected="false" onclick="switchTab('saved')">
-            <span class="tab-icon">⭐</span> 저장함
+            <span class="tab-icon">⭐</span> 저장 선지·해설
             <span id="savedCountBadge" class="tab-badge">0</span>
           </button>
         </div>
@@ -144,7 +148,23 @@
           </div>
         </section>
 
-        <!-- Saved Items View -->
+        <!-- Saved Problems View -->
+        <section id="savedProblemsView" class="view-section hidden">
+          <div class="view-toolbar">
+            <div class="filter-pills" id="savedProblemFilters">
+              <button class="filter-pill active" data-filter="all" onclick="setSavedProblemFilter('all')">전체</button>
+              <button class="filter-pill" data-filter="unsolved" onclick="setSavedProblemFilter('unsolved')">미풀이</button>
+              <button class="filter-pill" data-filter="wrong" onclick="setSavedProblemFilter('wrong')">오답만</button>
+            </div>
+            <div class="toolbar-actions">
+              <button id="savedProblemsScopeBtn" class="tool-btn" onclick="toggleSavedProblemsScope()">범위: 전체 단원</button>
+              <button class="tool-btn" onclick="switchTab('problem')">✍️ 문제 탭으로</button>
+            </div>
+          </div>
+          <div id="savedProblemsContainer" class="problem-container"></div>
+        </section>
+
+        <!-- Saved Choices & Explanations View -->
         <section id="savedView" class="view-section hidden">
           <div class="view-toolbar">
             <div class="filter-pills" id="savedFilters">

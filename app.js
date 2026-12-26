@@ -7,8 +7,10 @@
   let chapters = [];
   let state = {
     currentChapterId: null,
-    currentTab: 'concept', // 'concept' | 'problem' | 'saved'
+    currentTab: 'concept', // 'concept' | 'problem' | 'savedProblems' | 'saved'
     problemFilter: 'all',
+    savedProblemFilter: 'all', // 'all' | 'unsolved' | 'wrong'
+    savedProblemsScopeAll: true,
     savedFilter: 'all',    // 'all' | 'choice' | 'exp'
     savedScopeAll: true,   // true: all chapters, false: current chapter only
     revealAll: false,
@@ -164,6 +166,8 @@
     document.getElementById('overallCorrectCount').textContent = correct;
     document.getElementById('overallWrongCount').textContent = wrong;
     document.getElementById('overallBookmarkCount').textContent = bookmarks;
+    const savedProblemsBadge = document.getElementById('savedProblemsCountBadge');
+    if (savedProblemsBadge) savedProblemsBadge.textContent = bookmarks;
     const savedTotal = Object.keys(state.savedChoices).length + Object.keys(state.savedExps).length;
     const savedBadge = document.getElementById('savedCountBadge');
     if (savedBadge) savedBadge.textContent = savedTotal;
@@ -216,17 +220,22 @@
   function updateTabUI() {
     const isConcept = state.currentTab === 'concept';
     const isProblem = state.currentTab === 'problem';
+    const isSavedProblems = state.currentTab === 'savedProblems';
     const isSaved = state.currentTab === 'saved';
     document.getElementById('tabConcept').classList.toggle('active', isConcept);
     document.getElementById('tabConcept').setAttribute('aria-selected', String(isConcept));
     document.getElementById('tabProblem').classList.toggle('active', isProblem);
     document.getElementById('tabProblem').setAttribute('aria-selected', String(isProblem));
+    document.getElementById('tabSavedProblems').classList.toggle('active', isSavedProblems);
+    document.getElementById('tabSavedProblems').setAttribute('aria-selected', String(isSavedProblems));
     document.getElementById('tabSaved').classList.toggle('active', isSaved);
     document.getElementById('tabSaved').setAttribute('aria-selected', String(isSaved));
     document.getElementById('conceptView').classList.toggle('hidden', !isConcept);
     document.getElementById('problemView').classList.toggle('hidden', !isProblem);
+    document.getElementById('savedProblemsView').classList.toggle('hidden', !isSavedProblems);
     document.getElementById('savedView').classList.toggle('hidden', !isSaved);
     document.getElementById('searchView').classList.add('hidden');
+    if (isSavedProblems) renderSavedProblemsView();
     if (isSaved) renderSavedView();
   }
 
@@ -350,7 +359,7 @@
     container.innerHTML = filtered.map(p => renderProblemCard(p)).join('');
   }
 
-  function renderProblemCard(p) {
+  function renderProblemCard(p, chapterBadgeLabel) {
     const selected = state.answers[p.id];
     const isAnswered = !!selected;
     const isCorrect = isAnswered && selected === p.answer;
@@ -408,12 +417,13 @@
       <article class="problem-card ${cardStateClass}" id="prob_${p.id}">
         <div class="problem-header">
           <div class="problem-badges">
+            ${chapterBadgeLabel ? `<span class="exam-badge" style="color:var(--primary);font-weight:800">${escapeHtml(chapterBadgeLabel)}</span>` : ''}
             <span class="q-num-badge">${escapeHtml(p.numLabel)}</span>
             <span class="source-badge ${p.category}">${sourceLabel}</span>
             ${p.exam ? `<span class="exam-badge">${escapeHtml(p.exam)}</span>` : ''}
           </div>
           <button class="bookmark-btn ${isBookmarked ? 'active' : ''}" onclick="toggleBookmark('${p.id}')">
-            ${isBookmarked ? '★ 북마크됨' : '☆ 북마크'}
+            ${isBookmarked ? '📌 저장됨' : '📌 문제 저장'}
           </button>
         </div>
 
@@ -444,13 +454,9 @@
   window.selectChoice = function (problemId, choiceNum) {
     state.answers[problemId] = choiceNum;
     saveState();
+    rerenderProblemById(problemId);
     const ch = chapters.find(c => c.id === state.currentChapterId);
     if (ch) {
-      const p = ch.problems.find(x => x.id === problemId);
-      if (p) {
-        const cardEl = document.getElementById(`prob_${problemId}`);
-        if (cardEl) cardEl.outerHTML = renderProblemCard(p);
-      }
       const st = getChapterStats(ch);
       const acc = st.solved ? Math.round((st.correct / st.solved) * 100) : 0;
       document.getElementById('chapterScoreBar').innerHTML = `
@@ -465,15 +471,9 @@
   window.retryProblem = function (problemId) {
     delete state.answers[problemId];
     saveState();
+    rerenderProblemById(problemId);
     const ch = chapters.find(c => c.id === state.currentChapterId);
-    if (ch) {
-      const p = ch.problems.find(x => x.id === problemId);
-      if (p) {
-        const cardEl = document.getElementById(`prob_${problemId}`);
-        if (cardEl) cardEl.outerHTML = renderProblemCard(p);
-      }
-      renderProblems(ch);
-    }
+    if (ch && state.currentTab === 'problem') renderProblems(ch);
     renderSidebar();
     updateOverallStats();
   };
@@ -489,24 +489,68 @@
     saveState();
     const ch = chapters.find(c => c.id === state.currentChapterId);
     if (ch) renderProblems(ch);
+    if (state.currentTab === 'savedProblems') renderSavedProblemsView();
     updateOverallStats();
   };
 
   function rerenderProblemById(problemId) {
-    const ch = chapters.find(c => c.id === state.currentChapterId);
-    if (!ch) return;
-    const p = ch.problems.find(x => x.id === problemId);
-    if (!p) return;
+    const info = findProblemInfo(problemId);
+    if (!info) return;
     const cardEl = document.getElementById(`prob_${problemId}`);
     if (cardEl) {
       const expEl = document.getElementById(`exp_${problemId}`);
       const wasExpVisible = expEl && !expEl.classList.contains('hidden');
-      cardEl.outerHTML = renderProblemCard(p);
+      const chBadge = state.currentTab === 'savedProblems'
+        ? `${String(info.ch.num).padStart(2, '0')} ${info.ch.title}`
+        : '';
+      cardEl.outerHTML = renderProblemCard(info.p, chBadge);
       if (wasExpVisible) {
         const newExp = document.getElementById(`exp_${problemId}`);
         if (newExp) newExp.classList.remove('hidden');
       }
     }
+  }
+
+  window.setSavedProblemFilter = function (filter) {
+    state.savedProblemFilter = filter;
+    document.querySelectorAll('#savedProblemFilters .filter-pill').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.filter === filter);
+    });
+    renderSavedProblemsView();
+  };
+
+  window.toggleSavedProblemsScope = function () {
+    state.savedProblemsScopeAll = !state.savedProblemsScopeAll;
+    const btn = document.getElementById('savedProblemsScopeBtn');
+    if (btn) btn.textContent = state.savedProblemsScopeAll ? '범위: 전체 단원' : '범위: 현재 단원만';
+    renderSavedProblemsView();
+  };
+
+  function renderSavedProblemsView() {
+    const container = document.getElementById('savedProblemsContainer');
+    const list = [];
+    for (const ch of chapters) {
+      if (!state.savedProblemsScopeAll && ch.id !== state.currentChapterId) continue;
+      for (const p of ch.problems) {
+        if (!state.bookmarks[p.id]) continue;
+        const ans = state.answers[p.id];
+        if (state.savedProblemFilter === 'unsolved' && ans) continue;
+        if (state.savedProblemFilter === 'wrong' && !(ans && ans !== p.answer)) continue;
+        list.push({ ch, p });
+      }
+    }
+    if (!list.length) {
+      container.innerHTML = `
+        <div class="empty-state">
+          저장한 문제가 없습니다.<br />
+          문제 탭에서 각 문제 오른쪽 위의 <b>📌 문제 저장</b> 버튼을 눌러 모아보세요!
+        </div>
+      `;
+      return;
+    }
+    container.innerHTML = list.map(({ ch, p }) =>
+      renderProblemCard(p, `${String(ch.num).padStart(2, '0')} ${ch.title}`)
+    ).join('');
   }
 
   window.toggleSaveChoice = function (problemId, choiceNum) {
@@ -724,6 +768,7 @@
 
     document.getElementById('conceptView').classList.add('hidden');
     document.getElementById('problemView').classList.add('hidden');
+    document.getElementById('savedProblemsView').classList.add('hidden');
     document.getElementById('savedView').classList.add('hidden');
     document.getElementById('searchView').classList.remove('hidden');
     document.getElementById('searchBanner').classList.remove('hidden');

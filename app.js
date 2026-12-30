@@ -78,9 +78,40 @@
     return html;
   }
 
+  const PART_NAMES = {
+    1: '제1편 민법총칙',
+    2: '제2편 채권총론',
+    3: '제3편 채권각론'
+  };
+
+  function isCorrectAnswer(p, selected) {
+    if (!selected) return false;
+    if (Array.isArray(p.multiAnswers) && p.multiAnswers.length) {
+      return p.multiAnswers.includes(selected);
+    }
+    return selected === p.answer;
+  }
+
+  function isChoiceAnAnswer(p, cNum) {
+    if (Array.isArray(p.multiAnswers) && p.multiAnswers.length) {
+      return p.multiAnswers.includes(cNum);
+    }
+    return cNum === p.answer;
+  }
+
+  function formatAnswerDisplay(p) {
+    if (Array.isArray(p.multiAnswers) && p.multiAnswers.length > 1) {
+      return p.multiAnswers.map(n => CIRCLED[n - 1] || n).join(', ') + ' (복수정답)';
+    }
+    return CIRCLED[p.answer - 1] || String(p.answer);
+  }
+
   function init() {
     loadState();
-    chapters = (window.MINBEOP_DATA || []).slice().sort((a, b) => a.num - b.num);
+    chapters = (window.MINBEOP_DATA || [])
+      .map(c => ({ ...c, part: c.part || 1 }))
+      .slice()
+      .sort((a, b) => (a.part - b.part) || (a.num - b.num));
     if (!chapters.length) {
       document.getElementById('conceptContainer').innerHTML =
         '<div class="empty-state">데이터가 아직 로드되지 않았습니다.</div>';
@@ -139,7 +170,7 @@
       const ans = state.answers[p.id];
       if (ans) {
         solved++;
-        if (ans === p.answer) correct++;
+        if (isCorrectAnswer(p, ans)) correct++;
         else wrong++;
       }
     }
@@ -154,7 +185,7 @@
         const ans = state.answers[p.id];
         if (ans) {
           solved++;
-          if (ans === p.answer) correct++;
+          if (isCorrectAnswer(p, ans)) correct++;
           else wrong++;
         }
         if (state.bookmarks[p.id]) bookmarks++;
@@ -187,21 +218,34 @@
 
   function renderSidebar() {
     const nav = document.getElementById('chapterList');
-    nav.innerHTML = chapters.map(ch => {
-      const st = getChapterStats(ch);
-      const active = ch.id === state.currentChapterId ? 'active' : '';
-      const numStr = String(ch.num).padStart(2, '0');
-      const conceptItems = ch.concepts.reduce((acc, s) => acc + s.items.length, 0);
-      return `
-        <button class="chapter-item ${active}" onclick="selectChapter('${ch.id}')">
-          <span class="ch-num">${numStr}</span>
-          <div class="ch-meta">
-            <div class="ch-title">${escapeHtml(ch.title)}</div>
-            <div class="ch-sub">개념 ${conceptItems} · 문제 ${st.solved}/${st.total}</div>
-          </div>
-        </button>
-      `;
-    }).join('');
+    const grouped = new Map();
+    for (const ch of chapters) {
+      const part = ch.part || 1;
+      if (!grouped.has(part)) grouped.set(part, []);
+      grouped.get(part).push(ch);
+    }
+    let html = '';
+    for (const [part, list] of grouped.entries()) {
+      const partTitle = PART_NAMES[part] || `제${part}편`;
+      const partProblems = list.reduce((acc, c) => acc + c.problems.length, 0);
+      html += `<div class="part-group-header"><span>${escapeHtml(partTitle)}</span><span class="part-group-count">${list.length}단원 · ${partProblems}문제</span></div>`;
+      html += list.map(ch => {
+        const st = getChapterStats(ch);
+        const active = ch.id === state.currentChapterId ? 'active' : '';
+        const numStr = String(ch.num).padStart(2, '0');
+        const conceptItems = ch.concepts.reduce((acc, s) => acc + s.items.length, 0);
+        return `
+          <button class="chapter-item ${active}" onclick="selectChapter('${ch.id}')">
+            <span class="ch-num">${numStr}</span>
+            <div class="ch-meta">
+              <div class="ch-title">${escapeHtml(ch.title)}</div>
+              <div class="ch-sub">개념 ${conceptItems} · 문제 ${st.solved}/${st.total}</div>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+    nav.innerHTML = html;
   }
 
   window.selectChapter = function (chapterId, targetTab) {
@@ -256,7 +300,8 @@
     const ch = chapters[idx];
     if (!ch) return;
 
-    document.getElementById('currentChapterNum').textContent = String(ch.num).padStart(2, '0');
+    const partShort = ch.part === 2 ? '채총' : (ch.part === 3 ? '채각' : '총칙');
+    document.getElementById('currentChapterNum').textContent = `${partShort} ${String(ch.num).padStart(2, '0')}`;
     document.getElementById('currentChapterTitle').textContent = ch.title;
 
     const conceptCount = ch.concepts.reduce((acc, s) => acc + s.items.length, 0);
@@ -357,7 +402,7 @@
       if (state.problemFilter === 'nomusa') return p.category === 'nomusa';
       if (state.problemFilter === 'other') return p.category === 'other';
       if (state.problemFilter === 'unsolved') return !ans;
-      if (state.problemFilter === 'wrong') return ans && ans !== p.answer;
+      if (state.problemFilter === 'wrong') return ans && !isCorrectAnswer(p, ans);
       if (state.problemFilter === 'bookmarked') return !!state.bookmarks[p.id];
       return true;
     });
@@ -374,7 +419,7 @@
   function renderProblemCard(p, chapterBadgeLabel) {
     const selected = state.answers[p.id];
     const isAnswered = !!selected;
-    const isCorrect = isAnswered && selected === p.answer;
+    const isCorrect = isAnswered && isCorrectAnswer(p, selected);
     const isBookmarked = !!state.bookmarks[p.id];
     const showExp = isAnswered || state.revealAll;
 
@@ -387,8 +432,8 @@
       const cNum = idx + 1;
       let cls = '';
       if (isAnswered || state.revealAll) {
-        if (cNum === p.answer) cls = 'is-correct';
-        else if (isAnswered && cNum === selected && cNum !== p.answer) cls = 'is-wrong';
+        if (isChoiceAnAnswer(p, cNum)) cls = 'is-correct';
+        else if (isAnswered && cNum === selected && !isChoiceAnAnswer(p, cNum)) cls = 'is-wrong';
       }
       const cKey = `${p.id}::${cNum}`;
       const isSavedChoice = !!state.savedChoices[cKey];
@@ -419,10 +464,11 @@
       `;
     }).join('');
 
+    const ansDisplay = formatAnswerDisplay(p);
     const statusHtml = isAnswered
       ? (isCorrect
-          ? `<span class="result-status correct">✓ 정답입니다! (${CIRCLED[p.answer - 1]})</span>`
-          : `<span class="result-status wrong">✕ 오답입니다. 내 선택 ${CIRCLED[selected - 1]} / 정답 ${CIRCLED[p.answer - 1]}</span>`)
+          ? `<span class="result-status correct">✓ 정답입니다! (${ansDisplay})</span>`
+          : `<span class="result-status wrong">✕ 오답입니다. 내 선택 ${CIRCLED[selected - 1]} / 정답 ${ansDisplay}</span>`)
       : `<span class="result-status" style="color:var(--text-muted)">선지를 선택해 주세요</span>`;
 
     return `
@@ -455,7 +501,7 @@
         <div class="explanation-box ${showExp ? '' : 'hidden'}" id="exp_${p.id}">
           <div class="explanation-title">
             <span>💡 선지별 상세 해설</span>
-            <span class="answer-pill">정답 ${CIRCLED[p.answer - 1] || p.answer}</span>
+            <span class="answer-pill">정답 ${ansDisplay}</span>
           </div>
           <div class="explanation-lines">${expLines}</div>
         </div>
@@ -547,7 +593,7 @@
         if (!state.bookmarks[p.id]) continue;
         const ans = state.answers[p.id];
         if (state.savedProblemFilter === 'unsolved' && ans) continue;
-        if (state.savedProblemFilter === 'wrong' && !(ans && ans !== p.answer)) continue;
+        if (state.savedProblemFilter === 'wrong' && !(ans && !isCorrectAnswer(p, ans))) continue;
         list.push({ ch, p });
       }
     }
@@ -754,7 +800,7 @@
       const chLabel = `${String(it.ch.num).padStart(2, '0')} ${it.ch.title}`;
       const srcLabel = it.p.category === 'nomusa' ? '공인노무사' : '타 시험';
       const isChoice = it.type === 'choice';
-      const isAnswerChoice = isChoice && it.choiceNum === it.p.answer;
+      const isAnswerChoice = isChoice && isChoiceAnAnswer(it.p, it.choiceNum);
       const badgeText = isChoice
         ? (it.pairedExps && it.pairedExps.length && state.savedFilter === 'all'
             ? `선지 ${CIRCLED[it.choiceNum - 1]} + 해설`
